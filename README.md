@@ -2,6 +2,10 @@
 
 A desktop countdown timer built with Rust and egui, designed to remind you to take breaks from sitting.
 
+## Screenshot
+
+![Sitting Timer](docs/images/001.png)
+
 ## Features
 
 - Configurable countdown timer (minutes, seconds)
