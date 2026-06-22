@@ -1,0 +1,3 @@
+#include <winuser.h>
+
+1 RT_ICO "resources/sitting_timer.ico"
