@@ -64,6 +64,7 @@ impl I18n {
         m.insert("theme_light", "Light");
         m.insert("theme_dark", "Dark");
         m.insert("view_history", "View History");
+        m.insert("test_sound", "Test Sound");
         m.insert("history", "History");
         // History panel
         m.insert("history_48h", "48 HOUR HISTORY");
@@ -117,6 +118,7 @@ impl I18n {
         m.insert("theme_light", "浅色");
         m.insert("theme_dark", "深色");
         m.insert("view_history", "查看历史");
+        m.insert("test_sound", "测试声音");
         m.insert("history", "历史");
         // History panel
         m.insert("history_48h", "48 小时历史");

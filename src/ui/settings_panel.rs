@@ -142,7 +142,7 @@ pub fn show(
 
         cols[2].group(|ui| {
             ui.label(i18n::t("sound"));
-            ui.toggle_value(&mut settings.sound_enabled, "");
+            theme::switch(ui, &mut settings.sound_enabled, mode);
             ui.label(
                 egui::RichText::new(i18n::t("sound_desc"))
                     .size(11.0)
@@ -157,7 +157,7 @@ pub fn show(
     ui.columns(3, |cols| {
         cols[0].group(|ui| {
             ui.label(i18n::t("auto_start"));
-            ui.toggle_value(&mut settings.auto_start, "");
+            theme::switch(ui, &mut settings.auto_start, mode);
             ui.label(
                 egui::RichText::new(i18n::t("auto_start_desc"))
                     .size(11.0)
@@ -167,7 +167,7 @@ pub fn show(
 
         cols[1].group(|ui| {
             ui.label(i18n::t("record_history"));
-            ui.toggle_value(&mut settings.record_history, "");
+            theme::switch(ui, &mut settings.record_history, mode);
             ui.label(
                 egui::RichText::new(i18n::t("record_history_desc"))
                     .size(11.0)
@@ -177,7 +177,7 @@ pub fn show(
 
         cols[2].group(|ui| {
             ui.label(i18n::t("recovery_mode"));
-            ui.toggle_value(&mut settings.recovery_mode, "");
+            theme::switch(ui, &mut settings.recovery_mode, mode);
             ui.label(
                 egui::RichText::new(i18n::t("recovery_mode_desc"))
                     .size(11.0)
@@ -235,6 +235,10 @@ pub fn show(
 
         ui.separator();
 
+        if ui.button(i18n::t("test_sound")).clicked() {
+            action = SettingsAction::TestSound;
+        }
+
         if ui.button(i18n::t("view_history")).clicked() {
             action = SettingsAction::ShowHistory;
         }
@@ -248,5 +252,6 @@ pub enum SettingsAction {
     PhaseChanged,
     ThemeChanged(ThemeMode),
     LanguageChanged(crate::i18n::Language),
+    TestSound,
     ShowHistory,
 }

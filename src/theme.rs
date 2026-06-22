@@ -89,3 +89,43 @@ pub fn text_dim(mode: ThemeMode) -> egui::Color32 {
 
 pub const SIT_COLOR: egui::Color32 = egui::Color32::from_rgb(0, 180, 180);
 pub const STAND_COLOR: egui::Color32 = egui::Color32::from_rgb(60, 160, 80);
+
+// Custom toggle switch widget
+pub fn switch(ui: &mut egui::Ui, on: &mut bool, mode: ThemeMode) -> egui::Response {
+    let desired_size = egui::vec2(40.0, 20.0);
+    let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
+
+    if response.clicked() {
+        *on = !*on;
+    }
+
+    if ui.is_rect_visible(rect) {
+        let rounding = 10.0;
+
+        // Track background
+        let track_color = if *on {
+            egui::Color32::from_rgb(0, 160, 160)
+        } else {
+            match mode {
+                ThemeMode::Dark => egui::Color32::from_rgb(60, 62, 75),
+                ThemeMode::Light => egui::Color32::from_rgb(180, 182, 192),
+            }
+        };
+
+        ui.painter().rect_filled(rect, rounding, track_color);
+
+        // Knob
+        let knob_radius = 8.0;
+        let knob_center = if *on {
+            egui::pos2(rect.right() - knob_radius - 2.0, rect.center().y)
+        } else {
+            egui::pos2(rect.left() + knob_radius + 2.0, rect.center().y)
+        };
+
+        let knob_color = egui::Color32::WHITE;
+        ui.painter()
+            .circle_filled(knob_center, knob_radius, knob_color);
+    }
+
+    response
+}

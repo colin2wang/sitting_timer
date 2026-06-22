@@ -33,6 +33,9 @@ impl Default for Timer {
 
 impl Timer {
     pub fn start(&mut self, phase: Phase, duration: Duration) {
+        if duration.is_zero() {
+            return;
+        }
         self.phase = phase;
         self.total_duration = duration;
         self.remaining = duration;
@@ -50,9 +53,10 @@ impl Timer {
     }
 
     pub fn resume(&mut self) {
-        if self.state == TimerState::Paused {
+        if self.state == TimerState::Paused && !self.total_duration.is_zero() {
             self.state = TimerState::Running;
-            self.start_time = Some(Instant::now() - (self.total_duration - self.paused_remaining));
+            let elapsed = self.total_duration.saturating_sub(self.paused_remaining);
+            self.start_time = Some(Instant::now() - elapsed);
         }
     }
 
@@ -64,19 +68,21 @@ impl Timer {
     }
 
     pub fn skip(&mut self) -> Duration {
-        let elapsed = self.total_duration - self.remaining;
+        let elapsed = self.total_duration.saturating_sub(self.remaining);
         self.state = TimerState::Idle;
         self.start_time = None;
         elapsed
     }
 
     pub fn adjust(&mut self, delta_secs: i64) {
-        let new_remaining = self.remaining as Duration;
-        let new_secs = (new_remaining.as_secs() as i64 + delta_secs).max(0) as u64;
-        self.remaining = Duration::from_secs(new_secs);
-        self.total_duration = Duration::from_secs(new_secs);
-        if self.state == TimerState::Paused {
-            self.paused_remaining = self.remaining;
+        let cur_secs = self.remaining.as_secs() as i64;
+        let new_secs = (cur_secs + delta_secs).max(1) as u64;
+        let new_duration = Duration::from_secs(new_secs);
+        self.remaining = new_duration;
+        self.total_duration = new_duration;
+        self.paused_remaining = new_duration;
+        if self.state == TimerState::Running {
+            self.start_time = Some(Instant::now());
         }
     }
 
@@ -84,10 +90,16 @@ impl Timer {
         if self.state != TimerState::Running {
             return None;
         }
+        if self.total_duration.is_zero() {
+            self.state = TimerState::Idle;
+            let phase = self.phase;
+            self.start_time = None;
+            return Some(phase);
+        }
         if let Some(start) = self.start_time {
-            self.remaining = self.total_duration - start.elapsed();
-            if self.remaining <= Duration::ZERO {
-                self.remaining = Duration::ZERO;
+            let elapsed = start.elapsed();
+            self.remaining = self.total_duration.saturating_sub(elapsed);
+            if self.remaining.is_zero() {
                 self.state = TimerState::Idle;
                 self.start_time = None;
                 return Some(self.phase);
@@ -97,11 +109,16 @@ impl Timer {
     }
 
     pub fn progress(&self) -> f32 {
-        if self.total_duration.as_secs() == 0 {
+        let total = self.total_duration.as_secs();
+        if total == 0 {
             return 1.0;
         }
-        let elapsed_secs = self.total_duration.as_secs() - self.remaining.as_secs();
-        (elapsed_secs as f32) / (self.total_duration.as_secs() as f32)
+        let remaining = self.remaining.as_secs();
+        if remaining >= total {
+            0.0
+        } else {
+            (total - remaining) as f32 / total as f32
+        }
     }
 
     pub fn format_remaining(&self) -> String {

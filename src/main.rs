@@ -6,7 +6,7 @@ mod ui;
 mod i18n;
 mod font;
 
-use eframe::egui;
+use eframe::egui::{self, ViewportCommand};
 use std::time::Duration;
 
 use core::history::{History, HistoryEvent};
@@ -31,15 +31,15 @@ fn load_icon() -> egui::IconData {
 fn main() -> Result<(), eframe::Error> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([780.0, 900.0])
-            .with_min_inner_size([600.0, 500.0])
+            .with_inner_size([780.0, 850.0])
+            .with_min_inner_size([600.0, 450.0])
             .with_resizable(true)
             .with_icon(load_icon()),
         ..Default::default()
     };
 
     eframe::run_native(
-        "SitTimer.com",
+        "Sitting Timer",
         options,
         Box::new(|cc| {
             font::load_fonts(&cc.egui_ctx);
@@ -57,6 +57,7 @@ struct TimerApp {
     settings_panel: SettingsPanelState,
     adjust_amount: u32,
     show_history: bool,
+    prev_expanded: bool,
 }
 
 impl TimerApp {
@@ -75,6 +76,7 @@ impl TimerApp {
             settings_panel: SettingsPanelState::default(),
             adjust_amount: 5,
             show_history: false,
+            prev_expanded: true,
         }
     }
 
@@ -83,6 +85,9 @@ impl TimerApp {
             Phase::Sit => Duration::from_secs(self.settings.sit_duration_min as u64 * 60),
             Phase::Stand => Duration::from_secs(self.settings.stand_duration_min as u64 * 60),
         };
+        if duration.is_zero() {
+            return;
+        }
         self.timer.start(phase, duration);
 
         if self.settings.record_history {
@@ -100,7 +105,7 @@ impl eframe::App for TimerApp {
                 if self.settings.record_history {
                     self.history
                         .add(HistoryEvent::PhaseCompleted { phase: completed_phase });
-                    self.history.save();
+                    let _ = self.history.save();
                 }
 
                 if self.settings.auto_start {
@@ -112,6 +117,19 @@ impl eframe::App for TimerApp {
         }
 
         let current_theme = self.settings.theme_mode;
+
+        // Check if settings panel expanded state changed and request resize
+        let expanded = self.settings_panel.expanded;
+        if expanded != self.prev_expanded {
+            self.prev_expanded = expanded;
+            // Use fixed heights: timer panel ~350, collapsed header ~60, expanded ~500
+            let height = if expanded { 820.0 } else { 440.0 };
+            let current_width = ctx.content_rect().width().max(600.0);
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
+                current_width,
+                height,
+            )));
+        }
 
         // Main panel
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -168,6 +186,16 @@ impl eframe::App for TimerApp {
                 }
                 SettingsAction::LanguageChanged(lang) => {
                     i18n::set_language(lang);
+                }
+                SettingsAction::TestSound => {
+                    std::thread::spawn(|| {
+                        use std::os::windows::process::CommandExt;
+                        const CREATE_NO_WINDOW: u32 = 0x08000000;
+                        let _ = std::process::Command::new("powershell")
+                            .args(["-Command", "[console]::beep(800,200); [console]::beep(1000,300)"])
+                            .creation_flags(CREATE_NO_WINDOW)
+                            .output();
+                    });
                 }
                 SettingsAction::ShowHistory => {
                     self.show_history = true;
