@@ -1,5 +1,19 @@
+#![windows_subsystem = "windows"]
+
+mod core;
+mod theme;
+mod ui;
+mod i18n;
+mod font;
+
 use eframe::egui;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use core::history::{History, HistoryEvent};
+use core::settings::{Phase, Settings};
+use core::timer::{Timer, TimerState};
+use ui::settings_panel::{SettingsAction, SettingsPanelState};
+use ui::timer_panel::TimerAction;
 
 fn load_icon() -> egui::IconData {
     let icon_bytes = include_bytes!("..\\resources\\sitting_timer.ico");
@@ -17,217 +31,154 @@ fn load_icon() -> egui::IconData {
 fn main() -> Result<(), eframe::Error> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([420.0, 380.0])
-            .with_min_inner_size([360.0, 320.0])
+            .with_inner_size([780.0, 900.0])
+            .with_min_inner_size([600.0, 500.0])
             .with_resizable(true)
             .with_icon(load_icon()),
         ..Default::default()
     };
 
     eframe::run_native(
-        "Sitting Timer",
+        "SitTimer.com",
         options,
-        Box::new(|_cc| Ok(Box::new(TimerApp::default()))),
+        Box::new(|cc| {
+            font::load_fonts(&cc.egui_ctx);
+            let settings = Settings::load();
+            theme::apply_theme(&cc.egui_ctx, settings.theme_mode);
+            Ok(Box::new(TimerApp::new(&cc.egui_ctx, settings)))
+        }),
     )
 }
 
 struct TimerApp {
-    minutes: u32,
-    seconds: u32,
-    is_loop: bool,
-
-    is_running: bool,
-    start_time: Option<Instant>,
-    total_duration: Duration,
-    elapsed: Duration,
-
-    show_alert: bool,
-}
-
-impl Default for TimerApp {
-    fn default() -> Self {
-        Self {
-            minutes: 25,
-            seconds: 0,
-            is_loop: true,
-            is_running: false,
-            start_time: None,
-            total_duration: Duration::from_secs(25 * 60),
-            elapsed: Duration::ZERO,
-            show_alert: false,
-        }
-    }
+    settings: Settings,
+    timer: Timer,
+    history: History,
+    settings_panel: SettingsPanelState,
+    adjust_amount: u32,
+    show_history: bool,
 }
 
 impl TimerApp {
-    fn start_timer(&mut self) {
-        self.total_duration = Duration::from_secs(self.minutes as u64 * 60 + self.seconds as u64);
-        self.start_time = Some(Instant::now());
-        self.elapsed = Duration::ZERO;
-        self.is_running = true;
-        self.show_alert = false;
-    }
+    fn new(ctx: &egui::Context, settings: Settings) -> Self {
+        let mut history = History::load();
+        history.prune_48h();
 
-    fn stop_timer(&mut self) {
-        self.is_running = false;
-        self.start_time = None;
-    }
+        let timer = Timer::default();
 
-    fn reset_timer(&mut self) {
-        self.stop_timer();
-        self.elapsed = Duration::ZERO;
-        self.show_alert = false;
-    }
+        ctx.request_repaint();
 
-    fn update_elapsed(&mut self) {
-        if let Some(start) = self.start_time {
-            self.elapsed = start.elapsed();
-            if self.elapsed >= self.total_duration {
-                self.is_running = false;
-                self.show_alert = true;
-                self.start_time = None;
-            }
+        Self {
+            settings,
+            timer,
+            history,
+            settings_panel: SettingsPanelState::default(),
+            adjust_amount: 5,
+            show_history: false,
         }
     }
 
-    fn format_time(&self, duration: Duration) -> String {
-        let total_secs = duration.as_secs();
-        let mins = total_secs / 60;
-        let secs = total_secs % 60;
-        format!("{:02}:{:02}", mins, secs)
-    }
+    fn start_phase(&mut self, phase: Phase) {
+        let duration = match phase {
+            Phase::Sit => Duration::from_secs(self.settings.sit_duration_min as u64 * 60),
+            Phase::Stand => Duration::from_secs(self.settings.stand_duration_min as u64 * 60),
+        };
+        self.timer.start(phase, duration);
 
-    fn remaining_time(&self) -> Duration {
-        if self.elapsed >= self.total_duration {
-            Duration::ZERO
-        } else {
-            self.total_duration - self.elapsed
+        if self.settings.record_history {
+            self.history.add(HistoryEvent::SessionStarted);
+            self.history.save();
         }
     }
 }
 
 impl eframe::App for TimerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if self.is_running {
-            self.update_elapsed();
+        // Update timer
+        if self.timer.state == TimerState::Running {
+            if let Some(completed_phase) = self.timer.update() {
+                if self.settings.record_history {
+                    self.history
+                        .add(HistoryEvent::PhaseCompleted { phase: completed_phase });
+                    self.history.save();
+                }
+
+                if self.settings.auto_start {
+                    let next_phase = completed_phase.opposite();
+                    self.start_phase(next_phase);
+                }
+            }
             ctx.request_repaint();
         }
 
-        if self.show_alert {
-            egui::Window::new("Time's Up!")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .show(ctx, |ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(8.0);
-                        ui.heading("Time to get up and move!");
-                        ui.add_space(12.0);
-                        ui.label("Sitting for too long is bad for your health.");
-                        ui.label("Stand up, walk around, and stretch!");
-                        ui.add_space(16.0);
-                        if ui.button("Got it").clicked() {
-                            self.show_alert = false;
-                            if self.is_loop {
-                                self.start_timer();
-                            }
-                        }
-                    });
-                });
-        }
+        let current_theme = self.settings.theme_mode;
 
+        // Main panel
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add_space(12.0);
-                ui.heading("Sitting Timer");
-                ui.add_space(16.0);
+            ui.set_min_width(ui.available_width());
 
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.add_enabled_ui(!self.is_running, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label("Countdown:");
-                            ui.add(egui::DragValue::new(&mut self.minutes)
-                                .speed(1)
-                                .range(0..=180)
-                                .suffix(" min"));
-                            ui.add(egui::DragValue::new(&mut self.seconds)
-                                .speed(1)
-                                .range(0..=59)
-                                .suffix(" sec"));
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Mode:");
-                            ui.radio_value(&mut self.is_loop, true, "Loop");
-                            ui.radio_value(&mut self.is_loop, false, "Once");
-                        });
-                    });
-                });
-
-                ui.add_space(12.0);
-
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(8.0);
-                        if self.is_running {
-                            ui.small("Remaining");
-                            let remaining = self.format_time(self.remaining_time());
-                            ui.heading(
-                                egui::RichText::new(remaining)
-                                    .size(48.0)
-                                    .color(egui::Color32::from_rgb(70, 130, 180)),
-                            );
-                        } else {
-                            ui.small("Set time");
-                            let total = self.format_time(Duration::from_secs(
-                                self.minutes as u64 * 60 + self.seconds as u64,
-                            ));
-                            ui.heading(
-                                egui::RichText::new(total)
-                                    .size(48.0)
-                                    .color(egui::Color32::GRAY),
-                            );
-                        }
-                        ui.add_space(4.0);
-                    });
-                });
-
-                ui.add_space(16.0);
-
-                ui.horizontal(|ui| {
-                    let available = ui.available_width();
-                    let btn_width = 100.0;
-                    let total = btn_width * 2.0 + 16.0;
-                    let left_pad = ((available - total) / 2.0).max(0.0);
-                    ui.add_space(left_pad);
-
-                    if !self.is_running {
-                        if ui.add_sized(
-                            egui::vec2(btn_width, 36.0),
-                            egui::Button::new(egui::RichText::new("Start").size(16.0)),
-                        ).clicked() {
-                            self.start_timer();
-                        }
+            // Timer panel
+            let timer_action =
+                ui::timer_panel::show(ui, &mut self.timer, &mut self.adjust_amount, current_theme);
+            match timer_action {
+                TimerAction::Start => {
+                    self.start_phase(self.timer.phase);
+                }
+                TimerAction::Pause => {
+                    self.timer.pause();
+                }
+                TimerAction::Resume => {
+                    self.timer.resume();
+                }
+                TimerAction::Skip => {
+                    let phase = self.timer.phase;
+                    self.timer.skip();
+                    if self.settings.record_history {
+                        self.history.add(HistoryEvent::PhaseSkipped { phase });
+                        self.history.save();
+                    }
+                    if self.settings.auto_start {
+                        self.start_phase(phase.opposite());
                     } else {
-                        if ui.add_sized(
-                            egui::vec2(btn_width, 36.0),
-                            egui::Button::new(egui::RichText::new("Pause").size(16.0)),
-                        ).clicked() {
-                            self.stop_timer();
-                        }
+                        self.timer.phase = phase.opposite();
                     }
+                }
+                TimerAction::Reset => {
+                    self.timer.reset();
+                }
+                TimerAction::Adjust(delta) => {
+                    self.timer.adjust(delta);
+                }
+                TimerAction::None => {}
+            }
 
-                    ui.add_space(16.0);
+            ui.separator();
 
-                    if ui.add_sized(
-                        egui::vec2(btn_width, 36.0),
-                        egui::Button::new(egui::RichText::new("Reset").size(16.0)),
-                    ).clicked() {
-                        self.reset_timer();
+            // Settings panel
+            let settings_action =
+                ui::settings_panel::show(ui, &mut self.settings, &mut self.settings_panel);
+            match settings_action {
+                SettingsAction::PhaseChanged => {
+                    if self.timer.state == TimerState::Idle {
+                        self.timer.phase = self.settings.starting_phase;
                     }
-                });
-            });
+                }
+                SettingsAction::ThemeChanged(mode) => {
+                    theme::apply_theme(ctx, mode);
+                }
+                SettingsAction::LanguageChanged(lang) => {
+                    i18n::set_language(lang);
+                }
+                SettingsAction::ShowHistory => {
+                    self.show_history = true;
+                }
+                SettingsAction::None => {}
+            }
+
+            self.settings.save();
         });
+
+        // History popup window
+        ui::history_panel::show_popup(ctx, &mut self.history, current_theme, &mut self.show_history);
     }
 }

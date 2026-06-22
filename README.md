@@ -1,17 +1,37 @@
-# Sitting Timer
+# SitTimer.com
 
-A desktop countdown timer built with Rust and egui, designed to remind you to take breaks from sitting.
-
-## Screenshot
-
-![Sitting Timer](docs/images/001.png)
+A desktop sit/stand timer built with Rust and egui, designed to help you maintain a healthy desk routine by alternating between sitting and standing.
 
 ## Features
 
-- Configurable countdown timer (minutes, seconds)
-- Loop or single-run reminder mode
-- Visual alert when time is up
-- Custom window icon
+- **Sit/Stand Cycling** — Alternates between configurable sit and stand durations
+- **Circular Progress Ring** — Visual countdown with phase indicator
+- **Dark/Light Theme** — Switchable themes, persisted across sessions
+- **Internationalization** — English and Chinese (中文) language support
+- **48-Hour History** — Local history log with popup viewer
+- **Settings Persistence** — All settings saved to disk automatically
+- **Adjust Timer** — Add or subtract minutes while timer is running
+- **Auto Start** — Optionally auto-start next phase when current completes
+- **Recovery Mode** — Restore timer state if app is reopened quickly
+- **Custom Window Icon**
+
+## Project Structure
+
+```
+src/
+├── main.rs              # App entry point and main loop
+├── theme.rs             # Light/dark theme definitions
+├── font.rs              # CJK font loading
+├── i18n.rs              # Internationalization (En/Zh)
+├── core/
+│   ├── settings.rs      # Settings data model + JSON persistence
+│   ├── timer.rs         # Timer state machine (sit/stand phases)
+│   └── history.rs       # 48-hour history log + persistence
+└── ui/
+    ├── timer_panel.rs   # Circular progress ring + controls
+    ├── settings_panel.rs # Settings panel with theme/language selectors
+    └── history_panel.rs  # History popup window
+```
 
 ## Requirements
 
@@ -35,7 +55,8 @@ Output will be in the `dist/` directory.
 .\dist\sitting_timer.exe
 ```
 
-1. Set your desired countdown time (minutes and seconds)
-2. Choose loop or single-run mode
-3. Click Start
-4. When the timer ends, a reminder will appear
+1. Configure sit/stand durations in Settings
+2. Select your preferred theme and language
+3. Click **Start** to begin the timer
+4. Use **Pause**, **Skip sitting/standing**, or **Reset** as needed
+5. Click **View History** to review past sessions
